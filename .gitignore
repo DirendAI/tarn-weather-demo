@@ -1,0 +1,9 @@
+demo/data/
+lake/
+config/
+runs/
+*.duckdb
+license.key
+.env
+.mcp.json
+__pycache__/

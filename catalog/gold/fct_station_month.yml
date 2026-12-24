@@ -1,0 +1,18 @@
+name: fct_station_month
+layer: marts
+materialization: table
+description: One row per station and month.
+sql: |
+  select
+    station_id, year, month,
+    h.days as high_days, l.days as low_days,
+    -- two decimals in 4-byte floats keep the file small enough to ship
+    round(avg_high_c, 2)::float as avg_high_c,
+    round(avg_low_c, 2)::float as avg_low_c,
+    round((avg_high_c + avg_low_c) / 2, 2)::float as mean_temp_c,
+    highest_c::float as highest_c, highest_date,
+    lowest_c::float as lowest_c, lowest_date,
+    hot_days, tropical_nights, frost_days
+  from {{ tarn_silver('int_month_tmax') }} h
+  full join {{ tarn_silver('int_month_tmin') }} l using (station_id, year, month)
+  order by station_id, year, month   -- lets one city's query skip the rest

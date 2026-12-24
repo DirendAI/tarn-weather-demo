@@ -1,0 +1,30 @@
+# Run with `tarn semantic test`.
+tests:
+- name: a_bare_vienna_is_the_austrian_one
+  query:
+    metrics: [city_count]
+    dimensions: [cities.country]
+    filters: [{field: cities.city, op: '=', value: Vienna}, {field: cities.name_rank, op: '=', value: 1}]
+  expect:
+    rows: [[Austria, 1]]
+
+- name: every_city_has_a_station
+  query:
+    metrics: [city_count]
+    filters: [{field: cities.station_id, op: is_null}]
+  expect:
+    rows: [[0]]
+
+- name: new_york_annual_temperature_matches_raw_sql
+  query:
+    metrics: [annual_temperature, hot_days_per_year]
+    filters: [{field: years.station_id, op: '=', value: USW00094728}]
+  expect:
+    sql: select avg(mean_temp_c), avg(hot_days) from fct_station_year where station_id = 'USW00094728'
+
+- name: yearly_table_holds_complete_past_years_only
+  query:
+    metrics: [complete_years]
+    filters: [{field: years.year, op: '>=', value: 2026}, {field: years.station_id, op: '=', value: USW00094728}]
+  expect:
+    rows: [[0]]

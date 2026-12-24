@@ -1,0 +1,5 @@
+name: dim_city
+layer: marts
+materialization: table
+description: One row per city, with the weather station that stands for it.
+sql: select * from {{ tarn_silver('stg_cities') }} order by city, population desc
