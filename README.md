@@ -24,6 +24,18 @@ flowchart LR
   gold --> mcp["Tarn MCP server<br>read-only, no SQL"] --> agent["Claude or another MCP client"]
 ```
 
+## Try it
+
+The server is public and read-only. Add this URL to Claude as a custom
+connector, or to any other MCP client:
+
+```
+https://weather-mcp-412531595979.europe-west1.run.app/mcp
+```
+
+With Claude Code:
+`claude mcp add --transport http weather https://weather-mcp-412531595979.europe-west1.run.app/mcp`
+
 ## What you can ask
 
 - "How much warmer is New York than in the 1960s?"
