@@ -6,3 +6,4 @@ runs/
 license.key
 .env
 .mcp.json
+__pycache__/
