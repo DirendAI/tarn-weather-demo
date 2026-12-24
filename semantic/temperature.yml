@@ -1,0 +1,120 @@
+version: 0.3.0.dev0
+name: temperature
+description: >-
+  Monthly and yearly temperatures for 234,908 cities worldwide, from NOAA's
+  daily weather station records (GHCN-Daily). Each city is represented by one
+  nearby station.
+ai_context:
+  instructions: >-
+    Every question about a city takes two steps.
+    (1) Find the city's station: query metric city_count with dimensions
+    cities.city, cities.country, cities.population, cities.station_id,
+    cities.station_name, cities.station_distance_km, cities.first_year and
+    cities.last_year, filtered on cities.city (and cities.country if the user
+    named one). City names are GeoNames' English names (Vienna, Munich,
+    "New York City", Zürich); if nothing matches, filter with "like". With
+    several matches and no country given, take cities.name_rank = 1 (the most
+    populous) and say which one you took.
+    (2) Query the months or years metrics filtered on station_id.
+    Always filter by station_id: without it you average the whole world.
+    Always tell the user the station name, and its distance if it is over
+    25 km; over 100 km, warn that it may not represent the city's climate.
+    Temperatures are in °C. There are no single-day values, only months and
+    years; record highs and lows do carry their date. A station's record can
+    have gaps and can end years ago, so check the years you got back. Years
+    hold complete years only; a month with high_days under 25 is partial.
+    Station records differ from official city records.
+datasets:
+- name: cities
+  source: dim_city
+  description: One row per city (500+ people), with the station that stands for it.
+  primary_key: [city_id]
+  fields:
+  - {name: city_id, expression: {sql: city_id}}
+  - {name: city, expression: {sql: city}, description: GeoNames English name., ai_context: {synonyms: [town, place, location]}}
+  - {name: country, expression: {sql: country}}
+  - {name: region_code, expression: {sql: region_code}, description: 'State or province code, e.g. NY. Numbers outside a few countries.'}
+  - {name: population, expression: {sql: population}}
+  - {name: name_rank, expression: {sql: name_rank}, description: 1 is the most populous city with this name.}
+  - {name: station_id, expression: {sql: station_id}, description: Use this to filter the months and years datasets.}
+  - {name: station_name, expression: {sql: station_name}}
+  - {name: station_distance_km, expression: {sql: station_distance_km}}
+  - {name: first_year, expression: {sql: first_year}}
+  - {name: last_year, expression: {sql: last_year}}
+  metrics:
+  - name: city_count
+    expression: {sql: COUNT(city_id)}
+    description: Cities. Also the metric to use when looking a city up.
+    ai_context: {synonyms: [cities, find city, look up city]}
+- name: months
+  source: fct_station_month
+  description: One row per weather station and month.
+  primary_key: [station_id, year, month]
+  fields:
+  - {name: station_id, expression: {sql: station_id}}
+  - {name: year, expression: {sql: year}}
+  - {name: month, expression: {sql: month}, description: 1 to 12.}
+  - {name: high_days, expression: {sql: high_days}, description: Days with a maximum this month.}
+  - {name: low_days, expression: {sql: low_days}, description: Days with a minimum this month.}
+  - {name: highest_date, expression: {sql: highest_date}, description: 'Day of the month''s highest temperature.'}
+  - {name: lowest_date, expression: {sql: lowest_date}, description: 'Day of the month''s lowest temperature.'}
+  metrics:
+  - name: average_high
+    expression: {sql: AVG(avg_high_c)}
+    description: Average daily maximum, °C.
+    ai_context:
+      synonyms: [typical high, afternoon temperature, how hot is it]
+      examples:
+      - 'Typical July in a city: metrics=[average_high, average_low], dimensions=[months.month], filters=[months.station_id = ..., months.year >= 1996]'
+  - name: average_low
+    expression: {sql: AVG(avg_low_c)}
+    description: Average daily minimum, °C.
+    ai_context: {synonyms: [typical low, night temperature, how cold is it]}
+  - name: average_temperature
+    expression: {sql: AVG(mean_temp_c)}
+    description: Average of the daily mean, (max + min) / 2, °C.
+    ai_context: {synonyms: [temperature, mean temperature]}
+  - name: record_high
+    expression: {sql: MAX(highest_c)}
+    description: Highest temperature measured, °C. Group by months.highest_date, highest first, limit 1, to get the day.
+    ai_context: {synonyms: [hottest, heat record, maximum]}
+  - name: record_low
+    expression: {sql: MIN(lowest_c)}
+    description: Lowest temperature measured, °C. Group by months.lowest_date, lowest first, limit 1, to get the day.
+    ai_context: {synonyms: [coldest, cold record, minimum]}
+- name: years
+  source: fct_station_year
+  description: One row per station and complete past year.
+  primary_key: [station_id, year]
+  fields:
+  - {name: station_id, expression: {sql: station_id}}
+  - {name: year, expression: {sql: year}}
+  metrics:
+  - name: annual_temperature
+    expression: {sql: AVG(mean_temp_c)}
+    description: Mean temperature of the year, °C.
+    ai_context: {synonyms: [yearly temperature, warming over time]}
+  - name: temperature_anomaly
+    expression: {sql: AVG(temp_anomaly_c)}
+    description: >-
+      Difference from the same station's 1961-1990 mean, °C. Empty where the
+      station lacks 20 complete years in that period.
+    ai_context:
+      synonyms: [warming, anomaly, climate change, warming stripes]
+      examples:
+      - 'Warming stripes: metrics=[temperature_anomaly], dimensions=[years.year], filters=[years.station_id = ...]'
+  - name: hot_days_per_year
+    expression: {sql: AVG(hot_days)}
+    description: Days a year at 30 °C or more.
+    ai_context: {synonyms: [heat days, days above 30]}
+  - name: tropical_nights_per_year
+    expression: {sql: AVG(tropical_nights)}
+    description: Nights a year that stay at 20 °C or warmer.
+    ai_context: {synonyms: [warm nights]}
+  - name: frost_days_per_year
+    expression: {sql: AVG(frost_days)}
+    description: Days a year with a minimum below 0 °C.
+    ai_context: {synonyms: [freezing days]}
+  - name: complete_years
+    expression: {sql: COUNT(year)}
+    description: Complete years behind an answer.

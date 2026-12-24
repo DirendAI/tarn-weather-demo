@@ -1,0 +1,19 @@
+name: int_month_tmin
+layer: intermediate
+materialization: table
+description: Daily lows rolled up per station and month. Quality-flagged values are dropped.
+sql: |
+  select
+    ID as station_id,
+    substr(DATE, 1, 4)::smallint as year,
+    substr(DATE, 5, 2)::tinyint as month,
+    count(*)::tinyint as days,
+    avg(DATA_VALUE) / 10.0 as avg_low_c,
+    min(DATA_VALUE) / 10.0 as lowest_c,
+    strptime(arg_min(DATE, DATA_VALUE), '%Y%m%d')::date as lowest_date,
+    count(*) filter (where DATA_VALUE < 0)::tinyint as frost_days,
+    count(*) filter (where DATA_VALUE >= 200)::tinyint as tropical_nights
+  from {{ tarn_bronze('ghcn_tmin') }}
+  where Q_FLAG is null
+    and ID in (select station_id from {{ ref('stg_cities') }})
+  group by all

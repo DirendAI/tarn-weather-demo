@@ -1,0 +1,62 @@
+repository_id: 6852fd389614c83a
+# Tarn demo: temperatures for every city on Earth.
+# NOAA's GHCN-Daily (public S3 bucket) is linked in place; silver rolls its
+# daily max/min up to one row per station and month; gold adds yearly figures
+# and the city -> station lookup (demo/scripts/build_cities.py).
+# semantic/temperature.yml serves it to Claude. Run tarn from this folder.
+version: '1.0'
+name: World city temperatures (NOAA GHCN-Daily)
+description: >-
+  Monthly and yearly temperatures for 235,000 cities, from the weather station
+  matched to each one.
+connections:
+  noaa:
+    type: s3
+    name: noaa
+    connection:
+      bucket_url: s3://noaa-ghcn-pds/parquet/by_year
+      aws_anonymous: true   # public bucket: no AWS account needed
+  city_files:
+    type: csv
+    name: city_files
+    connection:
+      path: "${PWD}/demo/data"
+  lake:
+    type: parquet
+    name: lake
+    connection:
+      output_path: "${PWD}/lake"
+sources:
+  ghcn:
+    type: s3
+    name: ghcn
+    connection_ref: noaa
+    extra: {format: parquet}
+  cities:
+    type: csv
+    name: cities
+    connection_ref: city_files
+targets:
+  bronze: {type: parquet, name: bronze, layer: bronze, connection_ref: lake, subfolder: bronze}
+  silver: {type: parquet, name: silver, layer: silver, connection_ref: lake, subfolder: silver}
+  gold: {type: parquet, name: gold, layer: gold, connection_ref: lake, subfolder: gold}
+pipelines:
+  - name: weather
+    source: cities
+    target: bronze
+    resources:
+      - name: cities
+        description: GeoNames cities (500+ people), each with its matched GHCN station.
+      - name: ghcn_tmax
+        source: ghcn
+        load: link
+        identifier: YEAR=*/ELEMENT=TMAX/*.parquet
+        description: Daily maximum temperature, tenths of °C, all stations, 1750 to today.
+      - name: ghcn_tmin
+        source: ghcn
+        load: link
+        identifier: YEAR=*/ELEMENT=TMIN/*.parquet
+        description: Daily minimum temperature, tenths of °C, all stations.
+# models are in catalog/silver and catalog/gold; tarn needs both sections to load them
+silver: {source_pipeline: weather}
+gold: {}

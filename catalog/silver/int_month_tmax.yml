@@ -1,0 +1,18 @@
+name: int_month_tmax
+layer: intermediate
+materialization: table
+description: Daily highs rolled up per station and month. Quality-flagged values are dropped.
+sql: |
+  select
+    ID as station_id,
+    substr(DATE, 1, 4)::smallint as year,
+    substr(DATE, 5, 2)::tinyint as month,
+    count(*)::tinyint as days,
+    avg(DATA_VALUE) / 10.0 as avg_high_c,
+    max(DATA_VALUE) / 10.0 as highest_c,
+    strptime(arg_max(DATE, DATA_VALUE), '%Y%m%d')::date as highest_date,
+    count(*) filter (where DATA_VALUE >= 300)::tinyint as hot_days
+  from {{ tarn_bronze('ghcn_tmax') }}
+  where Q_FLAG is null
+    and ID in (select station_id from {{ ref('stg_cities') }})
+  group by all
