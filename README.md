@@ -35,17 +35,23 @@ It has months, years and record days, not single-day values.
 
 ## How a city gets its temperature
 
-Each city stands for one weather station: the best one within 50 km (recent and
-long records preferred, mountain tops penalised), otherwise the nearest one.
-The answer names the station and its distance.
+Each city stands for one weather station. One that still reports (500+ days with
+a high and a low since 2021) wins: the best within 50 km (long records
+preferred, mountain tops penalised), otherwise the closest within 100 km. Only
+then comes a station that has stopped. The answer names the station and its
+distance.
 
 | Cities | |
 | --- | --- |
 | All cities with 500+ people | 234,908 |
-| Station within 25 km | 95,064 |
-| Station within 50 km | 161,794 |
-| Station more than 100 km away, so treat with care | 21,206 |
-| Station stopped reporting before 2000 | 2,684 |
+| Station within 25 km | 78,636 |
+| Station within 50 km | 145,119 |
+| Station more than 100 km away, so treat with care | 21,364 |
+
+Some big cities have no recent data in NOAA's set at all, among them Cairo (ends
+1957), Taipei (1989), Baghdad (2004) and Ho Chi Minh City (2012). Months can
+also be recent while whole years are not, because yearly values need 330 days
+and many stations in Asia and Africa report fewer.
 
 Station records are not official city records, and coverage is thin in parts of
 Africa and Asia.

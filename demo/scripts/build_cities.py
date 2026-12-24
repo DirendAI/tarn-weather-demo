@@ -1,13 +1,14 @@
 """Match every city to one NOAA weather station: demo/data/cities.csv.
 
-    uv run --with geonamescache python demo/scripts/build_cities.py
+    uv run --with geonamescache --with duckdb --with s3fs python demo/scripts/build_cities.py
 
 Cities: GeoNames, population 500+ (CC BY 4.0, through the geonamescache
 package). Stations: GHCN-Daily, with both max and min temperature. A city gets
 the best station within 50 km: recent data and a long record count for it,
 distance and an unusual elevation (a mountain top next to a valley town)
-against it. Stations that stopped before 2000 are a last
-resort. A city with no station in range gets the nearest one and
+against it. A station with real recent data (500+ days with a
+high and a low since 2021) wins, even one up to 100 km away over a dead one next
+door. A city with no station in range gets the nearest one and
 `station_distance_km` says how far that is.
 """
 
@@ -15,13 +16,16 @@ import csv
 import math
 import statistics
 import urllib.request
+from datetime import date
 from pathlib import Path
 
 BUCKET = "https://noaa-ghcn-pds.s3.amazonaws.com"
 MAX_KM = 50
 MIN_YEARS = 5
-FALLBACK_KM = 150
-CURRENT = 2000  # a station that stopped before this is used only as a last resort
+FALLBACK_KM = 100  # further than this the station is a different climate (Taif for Jeddah)
+# "current": enough days with both a high and a low in recent years to say something
+RECENT_FROM, CURRENT_DAYS = 2021, 500
+STALE_YEAR = 2015  # next best: stopped, but not long ago
 RECENT = 2025  # a station that reported since then counts as still active
 
 
@@ -68,6 +72,31 @@ def stations() -> list[dict]:
     return found
 
 
+def recent_days() -> dict[str, int]:
+    """Days per station since RECENT_FROM that have a good high and a good low.
+
+    The inventory only gives first and last year, not how much lies between, and
+    some stations (Tokyo) still report lows but hardly any highs.
+    """
+    import duckdb
+    import s3fs
+
+    fs = s3fs.S3FileSystem(anon=True)
+    files = [
+        f"s3://{path}"
+        for year in range(RECENT_FROM, date.today().year + 1)
+        for element in ("TMAX", "TMIN")
+        for path in fs.find(f"noaa-ghcn-pds/parquet/by_year/YEAR={year}/ELEMENT={element}")
+    ]
+    con = duckdb.connect()
+    con.register_filesystem(fs)
+    query = """select ID, count(*) from (
+        select ID, DATE from read_parquet($1) where Q_FLAG is null
+        group by ID, DATE having count(*) = 2
+    ) group by ID"""
+    return dict(con.execute(query, [files]).fetchall())
+
+
 def best_station(lat: float, lon: float, nearby: list[dict]) -> tuple[dict, float] | None:
     """The best station within MAX_KM, or None."""
     in_range = [(s, distance_km(lat, lon, s["lat"], s["lon"])) for s in nearby]
@@ -83,7 +112,9 @@ def best_station(lat: float, lon: float, nearby: list[dict]) -> tuple[dict, floa
         years = min(station["last_year"] - station["first_year"] + 1, 80)
         recent = 60 if station["last_year"] >= RECENT else 0
         height = station["elevation_m"] if station["elevation_m"] > -900 else typical
-        return years + recent - 2 * km - abs(height - typical) / 10
+        # between two current stations, the fuller recent record wins
+        filled = station.get("recent_days", 0) / 20
+        return years + recent + filled - 2 * km - abs(height - typical) / 10
 
     return max(in_range, key=score)
 
@@ -116,13 +147,14 @@ def nearest_station(lat: float, lon: float, grid: dict) -> tuple[dict, float]:
 def match_station(lat: float, lon: float, grid: dict) -> tuple[dict, float]:
     """The station that stands for a city, and its distance in km."""
     near = cells(grid, lat, lon, FALLBACK_KM)
-    current = [s for s in near if s["last_year"] >= CURRENT]
+    current = [s for s in near if s["recent_days"] >= CURRENT_DAYS]
     match = best_station(lat, lon, current)
     if match is None:
-        # nothing current next door: a current station further off beats a dead one
+        # nothing current next door: a current station further off beats a stopped one
         further = [(s, distance_km(lat, lon, s["lat"], s["lon"])) for s in current]
         further = [f for f in further if f[1] <= FALLBACK_KM]
         match = min(further, key=lambda f: f[1], default=None)
+    match = match or best_station(lat, lon, [s for s in near if s["last_year"] >= STALE_YEAR])
     return match or best_station(lat, lon, near) or nearest_station(lat, lon, grid)
 
 
@@ -132,7 +164,9 @@ def main() -> None:
     cache = geonamescache.GeonamesCache(min_city_population=500)
     countries = cache.get_countries()
     grid: dict[tuple[int, int], list[dict]] = {}
+    days = recent_days()
     for station in stations():
+        station["recent_days"] = days.get(station["station_id"], 0)
         cell = (math.floor(station["lat"]), math.floor(station["lon"]) % 360)
         grid.setdefault(cell, []).append(station)
 
