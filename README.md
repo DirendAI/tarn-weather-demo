@@ -36,6 +36,10 @@ https://weather-mcp-412531595979.europe-west1.run.app/mcp
 With Claude Code:
 `claude mcp add --transport http weather https://weather-mcp-412531595979.europe-west1.run.app/mcp`
 
+**Built with Claude from this data:** [US city heat](https://claude.ai/artifact/5kBkdvFpCigvtX693VXb2C),
+a dashboard of how 26 large US cities have warmed. It holds saved figures, so it
+does not query the server live.
+
 ## What you can ask
 
 - "How much warmer is New York than in the 1960s?"
